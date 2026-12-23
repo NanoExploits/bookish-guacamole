@@ -536,7 +536,7 @@ Lib.ScrollBar = (function()
         return obj
     end
     return {new = new}
-end)()
+end)
 Lib.Window = (function()
     local funcs = {}
     local static = { MinWidth = 200, FreeWidth = 200 }
