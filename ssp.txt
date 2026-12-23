@@ -905,9 +905,9 @@ sideResized(side)
 sideResized(otherSide)
 end
 end
+end
+end
 end)
-end
-end
 resizer.InputEnded:Connect(function(input)
 if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch and side.Resizing ~= resizer then resizer.BackgroundColor3 = theme.Button end
 end)
