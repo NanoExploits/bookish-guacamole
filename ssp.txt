@@ -905,7 +905,7 @@ sideResized(side)
 sideResized(otherSide)
 end
 end
-end
+end)
 end
 end)
 resizer.InputEnded:Connect(function(input)
