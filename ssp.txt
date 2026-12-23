@@ -1,0 +1,2013 @@
+-- Secret Service Panel - Stripped & Optimized
+local Settings = {
+    Theme = {
+        Main1 = Color3.fromRGB(52, 52, 52),
+        Main2 = Color3.fromRGB(45, 45, 45),
+        Button = Color3.fromRGB(60, 60, 60),
+        ButtonHover = Color3.fromRGB(75, 75, 75),
+        ButtonPress = Color3.fromRGB(40, 40, 40),
+        Outline1 = Color3.fromRGB(33, 33, 33),
+        Outline2 = Color3.fromRGB(55, 55, 55),
+        Outline3 = Color3.fromRGB(30, 30, 30),
+        TextBox = Color3.fromRGB(38, 38, 38),
+        Menu = Color3.fromRGB(32, 32, 32),
+        ListSelection = Color3.fromRGB(11, 90, 175),
+        Text = Color3.fromRGB(255, 255, 255),
+        PlaceholderText = Color3.fromRGB(100, 100, 100),
+        Syntax = {
+            Text = Color3.fromRGB(204, 204, 204),
+            Background = Color3.fromRGB(36, 36, 36),
+            SelectionBack = Color3.fromRGB(11, 90, 175),
+            String = Color3.fromRGB(173, 241, 149),
+            Number = Color3.fromRGB(255, 198, 0),
+            Keyword = Color3.fromRGB(248, 109, 124),
+            BuiltIn = Color3.fromRGB(132, 214, 247),
+            Comment = Color3.fromRGB(102, 102, 102),
+        }
+    },
+    Window = { TitleOnMiddle = false }
+}
+
+local service = setmetatable({}, {__index = function(self, name)
+    local serv = game:GetService(name)
+    self[name] = serv
+    return serv
+end})
+
+local plr = service.Players.LocalPlayer
+local Main = {}
+Main.DisplayOrders = { SideWindow = 8, Window = 10, Menu = 100000, Core = 101000 }
+Main.Mouse = plr:GetMouse()
+
+Main.SecureGui = function(gui)
+    gui.Name = "SSP_" .. math.random(10000, 99999)
+    if gethui then
+        gui.Parent = gethui()
+    elseif syn and syn.protect_gui then
+        syn.protect_gui(gui)
+        gui.Parent = plr:WaitForChild("PlayerGui")
+    elseif protect_gui then
+        protect_gui(gui)
+        gui.Parent = plr:WaitForChild("PlayerGui")
+    else
+        gui.Parent = plr:WaitForChild("PlayerGui")
+    end
+end
+Main.ShowGui = Main.SecureGui
+
+local createSimple = function(class, props)
+    local inst = Instance.new(class)
+    for i, v in next, props do inst[i] = v end
+    return inst
+end
+
+local create = function(data)
+    local insts = {}
+    for i, v in pairs(data) do insts[v[1]] = Instance.new(v[2]) end
+    for _, v in pairs(data) do
+        for prop, val in pairs(v[3]) do
+            if type(val) == "table" then insts[v[1]][prop] = insts[val[1]]
+            else insts[v[1]][prop] = val end
+        end
+    end
+    return insts[1]
+end
+
+local Lib = {}
+local renderStepped = service.RunService.RenderStepped
+local signalWait = renderStepped.wait
+local PH = newproxy()
+local SIGNAL = newproxy()
+
+local function initObj(props, mt)
+    local type = type
+    local function copy(t)
+        local res = {}
+        for i, v in pairs(t) do
+            if v == SIGNAL then res[i] = Lib.Signal.new()
+            elseif type(v) == "table" then res[i] = copy(v)
+            else res[i] = v end
+        end
+        return res
+    end
+    return setmetatable(copy(props), mt)
+end
+
+local function getGuiMT(props, funcs)
+    return {
+        __index = function(self, ind) if not props[ind] then return funcs[ind] or self.Gui[ind] end end,
+        __newindex = function(self, ind, val) if not props[ind] then self.Gui[ind] = val else rawset(self, ind, val) end end
+    }
+end
+
+Lib.Signal = (function()
+    local funcs = {}
+    local disconnect = function(con)
+        local pos = table.find(con.Signal.Connections, con)
+        if pos then table.remove(con.Signal.Connections, pos) end
+    end
+    funcs.Connect = function(self, func)
+        local con = { Signal = self, Func = func, Disconnect = disconnect }
+        self.Connections[#self.Connections+1] = con
+        return con
+    end
+    funcs.Fire = function(self, ...)
+        for i, v in next, self.Connections do xpcall(coroutine.wrap(v.Func), function(e) warn(e) end, ...) end
+    end
+    local mt = { __index = funcs }
+    local function new() return setmetatable({ Connections = {} }, mt) end
+    return { new = new }
+end)()
+
+Lib.FastWait = function(s)
+    if not s then return signalWait(renderStepped) end
+    local start = tick()
+    local maxIterations = 1000
+    local iterations = 0
+    while tick() - start < s and iterations < maxIterations do
+        signalWait(renderStepped)
+        iterations = iterations + 1
+    end
+end
+
+Lib.CheckMouseInGui = function(gui)
+    if gui == nil then return false end
+    local mouse = Main.Mouse
+    local guiPosition = gui.AbsolutePosition
+    local guiSize = gui.AbsoluteSize
+    return mouse.X >= guiPosition.X and mouse.X < guiPosition.X + guiSize.X and mouse.Y >= guiPosition.Y and mouse.Y < guiPosition.Y + guiSize.Y
+end
+
+Lib.CreateArrow = function(size, num, dir)
+    local arrowFrame = createSimple("Frame", { BackgroundTransparency = 1, Name = "Arrow", Size = UDim2.new(0, size, 0, size) })
+    local max = num
+    if dir == "up" then
+        for i = 1, num do
+            createSimple("Frame", { BackgroundColor3 = Color3.new(220/255, 220/255, 220/255), Position = UDim2.new(0, math.floor(size/2)-(i-1), 0, math.floor(size/2)+i-math.floor(max/2)-1), Size = UDim2.new(0, i+(i-1), 0, 1), Parent = arrowFrame })
+        end
+    elseif dir == "down" then
+        for i = 1, num do
+            createSimple("Frame", { BackgroundColor3 = Color3.new(220/255, 220/255, 220/255), Position = UDim2.new(0, math.floor(size/2)-(i-1), 0, math.floor(size/2)-i+math.floor(max/2)+1), Size = UDim2.new(0, i+(i-1), 0, 1), Parent = arrowFrame })
+        end
+    elseif dir == "left" then
+        for i = 1, num do
+            createSimple("Frame", { BackgroundColor3 = Color3.new(220/255, 220/255, 220/255), Position = UDim2.new(0, math.floor(size/2)+i-math.floor(max/2)-1, 0, math.floor(size/2)-(i-1)), Size = UDim2.new(0, 1, 0, i+(i-1)), Parent = arrowFrame })
+        end
+    elseif dir == "right" then
+        for i = 1, num do
+            createSimple("Frame", { BackgroundColor3 = Color3.new(220/255, 220/255, 220/255), Position = UDim2.new(0, math.floor(size/2)-i+math.floor(max/2)+1, 0, math.floor(size/2)-(i-1)), Size = UDim2.new(0, 1, 0, i+(i-1)), Parent = arrowFrame })
+        end
+    end
+    return arrowFrame
+end
+
+Lib.ButtonAnim = function(button, data)
+    local holding = false
+    local disabled = false
+    local mode = data and data.Mode or 1
+    local control = {}
+    if mode == 2 then
+        local lerpTo = data.LerpTo or Color3.new(0,0,0)
+        local delta = data.LerpDelta or 0.2
+        control.StartColor = data.StartColor or button.BackgroundColor3
+        control.PressColor = data.PressColor or control.StartColor:lerp(lerpTo, delta)
+        control.HoverColor = data.HoverColor or control.StartColor:lerp(control.PressColor, 0.6)
+        control.OutlineColor = data.OutlineColor
+    end
+    button.InputBegan:Connect(function(input)
+        if disabled then return end
+        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+            if not holding then
+                if mode == 1 then button.BackgroundTransparency = 0.4
+                elseif mode == 2 then button.BackgroundColor3 = control.HoverColor end
+            end
+        elseif input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            holding = true
+            if mode == 1 then button.BackgroundTransparency = 0
+            elseif mode == 2 then
+                button.BackgroundColor3 = control.PressColor
+                if control.OutlineColor then button.BorderColor3 = control.PressColor end
+            end
+        end
+    end)
+    button.InputEnded:Connect(function(input)
+        if disabled then return end
+        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+            if not holding then
+                if mode == 1 then button.BackgroundTransparency = 1
+                elseif mode == 2 then button.BackgroundColor3 = control.StartColor end
+            end
+        elseif input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            holding = false
+            if mode == 1 then button.BackgroundTransparency = Lib.CheckMouseInGui(button) and 0.4 or 1
+            elseif mode == 2 then
+                button.BackgroundColor3 = Lib.CheckMouseInGui(button) and control.HoverColor or control.StartColor
+                if control.OutlineColor then button.BorderColor3 = control.OutlineColor end
+            end
+        end
+    end)
+    control.Disable = function() disabled = true; holding = false; if mode == 1 then button.BackgroundTransparency = 1 else button.BackgroundColor3 = control.StartColor end end
+    control.Enable = function() disabled = false end
+    return control
+end
+
+Lib.ScrollBar = (function()
+    local funcs = {}
+    local user = service.UserInputService
+    local mouse = plr:GetMouse()
+    local checkMouseInGui = Lib.CheckMouseInGui
+    local createArrow = Lib.CreateArrow
+    local function drawThumb(self)
+        local total = self.TotalSpace
+        local visible = self.VisibleSpace
+        local index = self.Index
+        local scrollThumb = self.GuiElems.ScrollThumb
+        local scrollThumbFrame = self.GuiElems.ScrollThumbFrame
+        if not (self:CanScrollUp() or self:CanScrollDown()) then scrollThumb.Visible = false else scrollThumb.Visible = true end
+        if self.Horizontal then
+            scrollThumb.Size = UDim2.new(visible/total, 0, 1, 0)
+            if scrollThumb.AbsoluteSize.X < 16 then scrollThumb.Size = UDim2.new(0, 16, 1, 0) end
+            local fs = scrollThumbFrame.AbsoluteSize.X
+            local bs = scrollThumb.AbsoluteSize.X
+            scrollThumb.Position = UDim2.new(self:GetScrollPercent()*(fs-bs)/fs, 0, 0, 0)
+        else
+            scrollThumb.Size = UDim2.new(1, 0, visible/total, 0)
+            if scrollThumb.AbsoluteSize.Y < 16 then scrollThumb.Size = UDim2.new(1, 0, 0, 16) end
+            local fs = scrollThumbFrame.AbsoluteSize.Y
+            local bs = scrollThumb.AbsoluteSize.Y
+            scrollThumb.Position = UDim2.new(0, 0, self:GetScrollPercent()*(fs-bs)/fs, 0)
+        end
+    end
+    local function createFrame(self)
+        local newFrame = createSimple("Frame", { Active=true, BackgroundColor3=Color3.new(0.35294118523598,0.35294118523598,0.35294118523598), Position=UDim2.new(1,-16,0,0), Size=UDim2.new(0,16,1,0), Name="ScrollBar" })
+        local button1, button2
+        if self.Horizontal then
+            newFrame.Size = UDim2.new(1, 0, 0, 16)
+            button1 = createSimple("ImageButton", { Parent = newFrame, Name = "Left", Size = UDim2.new(0,16,0,16), BackgroundTransparency = 1, AutoButtonColor = false })
+            createArrow(16, 4, "left").Parent = button1
+            button2 = createSimple("ImageButton", { Parent = newFrame, Name = "Right", Position = UDim2.new(1,-16,0,0), Size = UDim2.new(0,16,0,16), BackgroundTransparency = 1, AutoButtonColor = false })
+            createArrow(16, 4, "right").Parent = button2
+        else
+        local scrollThumbFrame = createSimple("ImageButton", {
+            BackgroundTransparency = 1,
+            Parent = newFrame
+        })
+        if self.Horizontal then
+            scrollThumbFrame.Position = UDim2.new(0,16,0,0)
+            scrollThumbFrame.Size = UDim2.new(1,-32,1,0)
+        else
+            scrollThumbFrame.Position = UDim2.new(0,0,0,16)
+            scrollThumbFrame.Size = UDim2.new(1,0,1,-32)
+        end
+        local scrollThumb = createSimple("Frame", {
+            BackgroundColor3 = Color3.new(120/255, 120/255, 120/255),
+            BorderSizePixel = 0,
+            Parent = scrollThumbFrame
+        })
+        local markerFrame = createSimple("Frame", {
+            BackgroundTransparency = 1,
+            Name = "Markers",
+            Size = UDim2.new(1, 0, 1, 0),
+            Parent = scrollThumbFrame
+        })
+        local buttonPress = false
+        local thumbPress = false
+        local thumbFramePress = false
+        local function handleButtonPress(button, scrollDirection)
+            if self:CanScroll(scrollDirection) then
+                button.BackgroundTransparency = 0.5
+                self:ScrollToDirection(scrollDirection)
+                self.Scrolled:Fire()
+                local buttonTick = tick()
+                local releaseEvent
+                releaseEvent = user.InputEnded:Connect(function(input)
+                    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                        releaseEvent:Disconnect()
+                        button.BackgroundTransparency = checkMouseInGui(button) and 0.8 or 1
+                        buttonPress = false
+                    end
+                end)
+                while buttonPress do
+                    if tick() - buttonTick >= 0.25 and self:CanScroll(scrollDirection) then
+                        self:ScrollToDirection(scrollDirection)
+                        self.Scrolled:Fire()
+                    end
+                    task.wait()
+                end
+            end
+        end
+        button1.MouseButton1Down:Connect(function(input)
+            buttonPress = true
+            handleButtonPress(button1, "Up")
+        end)
+        button1.InputEnded:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                button1.BackgroundTransparency = 1
+            end
+        end)
+        button2.MouseButton1Down:Connect(function(input)
+            buttonPress = true
+            handleButtonPress(button2, "Down")
+        end)
+        button2.InputEnded:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                button2.BackgroundTransparency = 1
+            end
+        end)
+        scrollThumb.InputBegan:Connect(function(input)
+            if (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+                local dir = self.Horizontal and "X" or "Y"
+                local lastThumbPos = nil
+                thumbPress = true
+                scrollThumb.BackgroundTransparency = 0
+                local mouseOffset = mouse[dir] - scrollThumb.AbsolutePosition[dir]
+                local releaseEvent
+                local mouseEvent
+                releaseEvent = user.InputEnded:Connect(function(input)
+                    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                        releaseEvent:Disconnect()
+                        if mouseEvent then mouseEvent:Disconnect() end
+                        scrollThumb.BackgroundTransparency = 0.2
+                        thumbPress = false
+                    end
+                end)
+                mouseEvent = user.InputChanged:Connect(function(input)
+                    if (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) and thumbPress then
+                        local thumbFrameSize = scrollThumbFrame.AbsoluteSize[dir] - scrollThumb.AbsoluteSize[dir]
+                        local pos = mouse[dir] - scrollThumbFrame.AbsolutePosition[dir] - mouseOffset
+                        if pos > thumbFrameSize then pos = thumbFrameSize
+                        elseif pos < 0 then pos = 0 end
+                        if lastThumbPos ~= pos then
+                            lastThumbPos = pos
+                            self:ScrollTo(math.floor(0.5 + pos / thumbFrameSize * (self.TotalSpace - self.VisibleSpace)))
+                        end
+                    end
+                end)
+            end
+        end)
+        scrollThumb.InputEnded:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+                scrollThumb.BackgroundTransparency = 0
+            end
+        end)
+        scrollThumbFrame.InputBegan:Connect(function(input)
+            if (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) and not checkMouseInGui(scrollThumb) then
+                local dir = self.Horizontal and "X" or "Y"
+                local scrollDir = (mouse[dir] >= scrollThumb.AbsolutePosition[dir] + scrollThumb.AbsoluteSize[dir]) and 1 or 0
+                local function doTick()
+                    local scrollSize = self.VisibleSpace - 1
+                    if scrollDir == 0 and mouse[dir] < scrollThumb.AbsolutePosition[dir] then
+                        self:ScrollTo(self.Index - scrollSize)
+                    elseif scrollDir == 1 and mouse[dir] >= scrollThumb.AbsolutePosition[dir] + scrollThumb.AbsoluteSize[dir] then
+                        self:ScrollTo(self.Index + scrollSize)
+                    end
+                end
+                thumbPress = false
+                thumbFramePress = true
+                doTick()
+                local thumbFrameTick = tick()
+                local releaseEvent
+                releaseEvent = user.InputEnded:Connect(function(input)
+                    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                        releaseEvent:Disconnect()
+                        thumbFramePress = false
+                    end
+                end)
+                while thumbFramePress do
+                    if tick() - thumbFrameTick >= 0.3 and checkMouseInGui(scrollThumbFrame) then
+                        doTick()
+                    end
+                    task.wait()
+                end
+            end
+        end)
+        newFrame.MouseWheelForward:Connect(function()
+            self:ScrollTo(self.Index - self.WheelIncrement)
+        end)
+        newFrame.MouseWheelBackward:Connect(function()
+            self:ScrollTo(self.Index + self.WheelIncrement)
+        end)
+        self.GuiElems.ScrollThumb = scrollThumb
+        self.GuiElems.ScrollThumbFrame = scrollThumbFrame
+        self.GuiElems.Button1 = button1
+        self.GuiElems.Button2 = button2
+        self.GuiElems.MarkerFrame = markerFrame
+        return newFrame
+    end
+    funcs.Update = function(self,nocallback)
+        local total = self.TotalSpace
+        local visible = self.VisibleSpace
+        local index = self.Index
+        local button1 = self.GuiElems.Button1
+        local button2 = self.GuiElems.Button2
+        self.Index = math.clamp(self.Index, 0, math.max(0, total - visible))
+        if self.LastTotalSpace ~= self.TotalSpace then
+            self.LastTotalSpace = self.TotalSpace
+            self:UpdateMarkers()
+        end
+        if self:CanScrollUp() then
+            for i,v in pairs(button1.Arrow:GetChildren()) do
+                v.BackgroundTransparency = 0
+            end
+        else
+            button1.BackgroundTransparency = 1
+            for i,v in pairs(button1.Arrow:GetChildren()) do
+                v.BackgroundTransparency = 0.5
+            end
+        end
+        if self:CanScrollDown() then
+            for i,v in pairs(button2.Arrow:GetChildren()) do
+                v.BackgroundTransparency = 0
+            end
+        else
+            button2.BackgroundTransparency = 1
+            for i,v in pairs(button2.Arrow:GetChildren()) do
+                v.BackgroundTransparency = 0.5
+            end
+        end
+        drawThumb(self)
+    end
+    funcs.UpdateMarkers = function(self)
+        local markerFrame = self.GuiElems.MarkerFrame
+        markerFrame:ClearAllChildren()
+        for i,v in pairs(self.Markers) do
+            if i < self.TotalSpace then
+                createSimple("Frame", {
+                    BackgroundTransparency = 0,
+                    BackgroundColor3 = v,
+                    BorderSizePixel = 0,
+                    Position = self.Horizontal and UDim2.new(i/self.TotalSpace,0,1,-6) or UDim2.new(1,-6,i/self.TotalSpace,0),
+                    Size = self.Horizontal and UDim2.new(0,1,0,6) or UDim2.new(0,6,0,1),
+                    Name = "Marker"..tostring(i),
+                    Parent = markerFrame
+                })
+            end
+        end
+    end
+    funcs.AddMarker = function(self,ind,color)
+        self.Markers[ind] = color or Color3.new(0,0,0)
+    end
+    funcs.ScrollTo = function(self, ind, nocallback)
+        self.Index = ind
+        self:Update()
+        if not nocallback then
+            self.Scrolled:Fire()
+        end
+    end
+    funcs.ScrollUp = function(self)
+        self.Index = self.Index - self.Increment
+        self:Update()
+    end
+    funcs.CanScroll = function(self, direction)
+        if direction == "Up" then
+            return self:CanScrollUp()
+        elseif direction == "Down" then
+            return self:CanScrollDown()
+        end
+        return false
+    end
+    funcs.ScrollDown = function(self)
+        self.Index = self.Index + self.Increment
+        self:Update()
+    end
+    funcs.CanScrollUp = function(self)
+        return self.Index > 0
+    end
+    funcs.CanScrollDown = function(self)
+        return self.Index + self.VisibleSpace < self.TotalSpace
+    end
+    funcs.GetScrollPercent = function(self)
+        return self.Index/(self.TotalSpace-self.VisibleSpace)
+    end
+    funcs.SetScrollPercent = function(self,perc)
+        self.Index = math.floor(perc*(self.TotalSpace-self.VisibleSpace))
+        self:Update()
+    end
+    funcs.ScrollToDirection = function(self, Direaction)
+        if Direaction == "Up" then
+            self:ScrollUp()
+        elseif Direaction == "Down" then
+            self:ScrollDown()
+        end
+    end
+    funcs.Texture = function(self,data)
+        self.ThumbColor = data.ThumbColor or Color3.new(0,0,0)
+        self.ThumbSelectColor = data.ThumbSelectColor or Color3.new(0,0,0)
+        self.GuiElems.ScrollThumb.BackgroundColor3 = data.ThumbColor or Color3.new(0,0,0)
+        self.Gui.BackgroundColor3 = data.FrameColor or Color3.new(0,0,0)
+        self.GuiElems.Button1.BackgroundColor3 = data.ButtonColor or Color3.new(0,0,0)
+        self.GuiElems.Button2.BackgroundColor3 = data.ButtonColor or Color3.new(0,0,0)
+        for i,v in pairs(self.GuiElems.Button1.Arrow:GetChildren()) do
+            v.BackgroundColor3 = data.ArrowColor or Color3.new(0,0,0)
+        end
+        for i,v in pairs(self.GuiElems.Button2.Arrow:GetChildren()) do
+            v.BackgroundColor3 = data.ArrowColor or Color3.new(0,0,0)
+        end
+    end
+    funcs.SetScrollFrame = function(self,frame)
+        if self.ScrollUpEvent then self.ScrollUpEvent:Disconnect() self.ScrollUpEvent = nil end
+        if self.ScrollDownEvent then self.ScrollDownEvent:Disconnect() self.ScrollDownEvent = nil end
+        self.ScrollUpEvent = frame.MouseWheelForward:Connect(function() self:ScrollTo(self.Index - self.WheelIncrement) end)
+        self.ScrollDownEvent = frame.MouseWheelBackward:Connect(function() self:ScrollTo(self.Index + self.WheelIncrement) end)
+    end
+    local mt = {}
+    mt.__index = funcs
+    local function new(hor)
+        local obj = setmetatable({
+            Index = 0,
+            VisibleSpace = 0,
+            TotalSpace = 0,
+            Increment = 1,
+            WheelIncrement = 1,
+            Markers = {},
+            GuiElems = {},
+            Horizontal = hor,
+            LastTotalSpace = 0,
+            Scrolled = Lib.Signal.new()
+        },mt)
+        obj.Gui = createFrame(obj)
+        obj:Texture({
+            ThumbColor = Color3.fromRGB(60,60,60),
+            ThumbSelectColor = Color3.fromRGB(75,75,75),
+            ArrowColor = Color3.new(1,1,1),
+            FrameColor = Color3.fromRGB(40,40,40),
+            ButtonColor = Color3.fromRGB(75,75,75)
+        })
+        return obj
+    end
+    return {new = new}
+end)()
+Lib.Window = (function()
+    local funcs = {}
+    local static = { MinWidth = 200, FreeWidth = 200 }
+    local mouse = plr:GetMouse()
+    local sidesGui, alignIndicator
+    local visibleWindows = {}
+    local leftSide = { Width = 300, Windows = {}, ResizeCons = {}, Hidden = true }
+    local rightSide = { Width = 300, Windows = {}, ResizeCons = {}, Hidden = true }
+    local displayOrderStart
+    local sideDisplayOrder
+    local sideTweenInfo = TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+    local tweens = {}
+    local isA = game.IsA
+    local theme = { MainColor1 = Color3.fromRGB(52,52,52), MainColor2 = Color3.fromRGB(45,45,45), Button = Color3.fromRGB(60,60,60) }
+    local function stopTweens() for i = 1, #tweens do tweens[i]:Cancel() end; tweens = {} end
+    local function resizeHook(self, resizer, dir)
+        local pressing = false
+        local guiMain = self.GuiElems.Main
+        resizer.MouseEnter:Connect(function() resizer.BackgroundTransparency = 0.5 end)
+        resizer.MouseButton1Down:Connect(function() pressing = true; resizer.BackgroundTransparency = 0.5 end)
+        resizer.MouseButton1Up:Connect(function() pressing = false; resizer.BackgroundTransparency = 1 end)
+        resizer.InputBegan:Connect(function(input)
+            if not self.Dragging and not self.Resizing and self.Resizable and self.ResizableInternal and pressing then
+                local isH = dir:find("[WE]") and true
+                local isV = dir:find("[NS]") and true
+                local signX = dir:find("W", 1, true) and -1 or 1
+                local signY = dir:find("N", 1, true) and -1 or 1
+                if self.Minimized and isV then return end
+                if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                    local releaseEvent, mouseEvent
+                    local offX = input.Position.X - resizer.AbsolutePosition.X
+                    local offY = input.Position.Y - resizer.AbsolutePosition.Y
+                    self.Resizing = resizer
+                    releaseEvent = service.UserInputService.InputEnded:Connect(function(input)
+                        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                            releaseEvent:Disconnect()
+                            if mouseEvent then mouseEvent:Disconnect() end
+                            self.Resizing = false
+                            resizer.BackgroundTransparency = 1
+                        end
+                    end)
+                    mouseEvent = service.UserInputService.InputChanged:Connect(function(input)
+                        if self.Resizable and self.ResizableInternal and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+                            self:StopTweens()
+                            local deltaX = input.Position.X - resizer.AbsolutePosition.X - offX
+                            local deltaY = input.Position.Y - resizer.AbsolutePosition.Y - offY
+                            if guiMain.AbsoluteSize.X + deltaX * signX < self.MinX then deltaX = signX * (self.MinX - guiMain.AbsoluteSize.X) end
+                            if guiMain.AbsoluteSize.Y + deltaY * signY < self.MinY then deltaY = signY * (self.MinY - guiMain.AbsoluteSize.Y) end
+                            if signY < 0 and guiMain.AbsolutePosition.Y + deltaY < 0 then deltaY = -guiMain.AbsolutePosition.Y end
+                            guiMain.Position = guiMain.Position + UDim2.new(0, (signX < 0 and deltaX or 0), 0, (signY < 0 and deltaY or 0))
+                            self.SizeX = self.SizeX + (isH and deltaX * signX or 0)
+                            self.SizeY = self.SizeY + (isV and deltaY * signY or 0)
+                            guiMain.Size = UDim2.new(0, self.SizeX, 0, self.Minimized and 20 or self.SizeY)
+                        end
+                    end)
+                end
+            end
+        end)
+        resizer.InputEnded:Connect(function(input)
+            if (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) and self.Resizing ~= resizer then resizer.BackgroundTransparency = 1 end
+        end)
+    end
+    local updateWindows
+    local function moveToTop(window)
+        local found = table.find(visibleWindows, window)
+        if found then table.remove(visibleWindows, found); table.insert(visibleWindows, 1, window); updateWindows() end
+    end
+    local function sideHasRoom(side, neededSize)
+        local maxY = sidesGui.AbsoluteSize.Y - (math.max(0, #side.Windows - 1) * 4)
+        local inc = 0
+        for i, v in pairs(side.Windows) do
+            inc = inc + (v.MinY or 100)
+            if inc > maxY - neededSize then return false end
+        end
+        return true
+    end
+    local function getSideInsertPos(side, curY)
+        local pos = #side.Windows + 1
+        local range = { 0, sidesGui.AbsoluteSize.Y }
+        for i, v in pairs(side.Windows) do
+            local midPos = v.PosY + v.SizeY / 2
+            if curY <= midPos then pos = i; range[2] = midPos; break else range[1] = midPos end
+        end
+        return pos, range
+    end
+    local function focusInput(self, obj)
+        if isA(obj, "GuiButton") then obj.MouseButton1Down:Connect(function() moveToTop(self) end)
+        elseif isA(obj, "TextBox") then obj.Focused:Connect(function() moveToTop(self) end) end
+    end
+    local createGui = function(self)
+        local gui = create({
+            {1, "ScreenGui", {Name="Window"}},
+            {2, "Frame", {Active=true, BackgroundTransparency=1, Name="Main", Parent={1}, Position=UDim2.new(0.4,0,0.4,0), Size=UDim2.new(0,300,0,300)}},
+            {3, "Frame", {BackgroundColor3=Color3.new(0.17647059261799,0.17647059261799,0.17647059261799), Name="Content", Parent={2}, Position=UDim2.new(0,0,0,20), Size=UDim2.new(1,0,1,-20), ClipsDescendants=true}},
+            {4, "Frame", {BackgroundColor3=Color3.fromRGB(33,33,33), Name="Line", Parent={3}, Size=UDim2.new(1,0,0,1)}},
+            {5, "TextButton", {AutoButtonColor=false, BackgroundColor3=Color3.new(0.20392157137394,0.20392157137394,0.20392157137394), Name="TopBar", Parent={2}, Size=UDim2.new(1,0,0,20), Text = ""}},
+            {6, "TextLabel", {BackgroundTransparency=1, Name="Title", Parent={5}, Position=UDim2.new(0,5,0,0), Size=UDim2.new(1,-10,0,20), Text="Window"}},
+            {7, "TextButton", {AutoButtonColor=false, BackgroundColor3=Color3.new(0.12549020349979,0.12549020349979,0.12549020349979), BackgroundTransparency=1, Name="Close", Parent={5}, Position=UDim2.new(1,-18,0,2), Size=UDim2.new(0,16,0,16), Text=""}},
+            {8, "ImageLabel", {BackgroundTransparency=1, Image="rbxassetid://5054663650", Parent={7}, Position=UDim2.new(0,3,0,3), Size=UDim2.new(0,10,0,10)}},
+            {9, "UICorner", {CornerRadius=UDim.new(0,4), Parent={7}}},
+            {10, "UICorner", {CornerRadius=UDim.new(0,4), Parent={2}}},
+            {11, "TextButton", {AutoButtonColor=false, BackgroundColor3=Color3.new(0.12549020349979,0.12549020349979,0.12549020349979), BackgroundTransparency=1, Name="Minimize", Parent={5}, Position=UDim2.new(1,-36,0,2), Size=UDim2.new(0,16,0,16), Text=""}},
+            {12, "ImageLabel", {BackgroundTransparency=1, Image="rbxassetid://5034768003", Parent={11}, Position=UDim2.new(0,3,0,3), Size=UDim2.new(0,10,0,10)}},
+            {13, "UICorner", {CornerRadius=UDim.new(0,4), Parent={11}}},
+            {14, "ImageLabel", {BackgroundTransparency=1, Image="rbxassetid://1427967925", Name="Outlines", Parent={2}, Position=UDim2.new(0,-5,0,-5), ScaleType=1, Size=UDim2.new(1,10,1,10), SliceCenter=Rect.new(6,6,25,25), TileSize=UDim2.new(0,20,0,20)}},
+            {15, "Frame", {BackgroundTransparency=1, Name="ResizeControls", Parent={2}, Position=UDim2.new(0,-5,0,-5), Size=UDim2.new(1,10,1,10)}},
+            {16, "TextButton", {AutoButtonColor=false, BackgroundColor3=Color3.new(0.27450981736183,0.27450981736183,0.27450981736183), BackgroundTransparency=1, Name="North", Parent={15}, Position=UDim2.new(0,5,0,0), Size=UDim2.new(1,-10,0,5), Text=""}},
+            {17, "TextButton", {AutoButtonColor=false, BackgroundColor3=Color3.new(0.27450981736183,0.27450981736183,0.27450981736183), BackgroundTransparency=1, Name="South", Parent={15}, Position=UDim2.new(0,5,1,-5), Size=UDim2.new(1,-10,0,5), Text=""}},
+            {18, "TextButton", {AutoButtonColor=false, BackgroundColor3=Color3.new(0.27450981736183,0.27450981736183,0.27450981736183), BackgroundTransparency=1, Name="NorthEast", Parent={15}, Position=UDim2.new(1,-5,0,0), Size=UDim2.new(0,5,0,5), Text=""}},
+            {19, "TextButton", {AutoButtonColor=false, BackgroundColor3=Color3.new(0.27450981736183,0.27450981736183,0.27450981736183), BackgroundTransparency=1, Name="East", Parent={15}, Position=UDim2.new(1,-5,0,5), Size=UDim2.new(0,5,1,-10), Text=""}},
+            {20, "TextButton", {AutoButtonColor=false, BackgroundColor3=Color3.new(0.27450981736183,0.27450981736183,0.27450981736183), BackgroundTransparency=1, Name="West", Parent={15}, Position=UDim2.new(0,0,0,5), Size=UDim2.new(0,5,1,-10), Text=""}},
+            {21, "TextButton", {AutoButtonColor=false, BackgroundColor3=Color3.new(0.27450981736183,0.27450981736183,0.27450981736183), BackgroundTransparency=1, Name="SouthEast", Parent={15}, Position=UDim2.new(1,-5,1,-5), Size=UDim2.new(0,5,0,5), Text=""}},
+            {22, "TextButton", {AutoButtonColor=false, BackgroundColor3=Color3.new(0.27450981736183,0.27450981736183,0.27450981736183), BackgroundTransparency=1, Name="NorthWest", Parent={15}, Size=UDim2.new(0,5,0,5), Text=""}},
+            {23, "TextButton", {AutoButtonColor=false, BackgroundColor3=Color3.new(0.27450981736183,0.27450981736183,0.27450981736183), BackgroundTransparency=1, Name="SouthWest", Parent={15}, Position=UDim2.new(0,0,1,-5), Size=UDim2.new(0,5,0,5), Text=""}}
+        })
+        local guiMain = gui.Main
+        local guiTopBar = guiMain.TopBar
+        local guiResizeControls = guiMain.ResizeControls
+        self.GuiElems.Main = guiMain
+        self.GuiElems.TopBar = guiMain.TopBar
+        self.GuiElems.Content = guiMain.Content
+        self.GuiElems.Line = guiMain.Content.Line
+        self.GuiElems.Outlines = guiMain.Outlines
+        self.GuiElems.Title = guiTopBar.Title
+        self.GuiElems.Close = guiTopBar.Close
+        self.GuiElems.Minimize = guiTopBar.Minimize
+        self.GuiElems.ResizeControls = guiResizeControls
+        self.ContentPane = guiMain.Content
+        local ButtonDown = false
+        guiTopBar.MouseButton1Down:Connect(function() ButtonDown = true end)
+        guiTopBar.MouseButton1Up:Connect(function() ButtonDown = false end)
+        if Settings and Settings.Window and Settings.Window.TitleOnMiddle then
+            self.GuiElems.Title.TextXAlignment = 2
+            self.GuiElems.Title.Size = UDim2.new(1, -20, 0, 20)
+        end
+        guiTopBar.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                if self.Draggable then
+                    local releaseEvent, mouseEvent
+                    local maxX = sidesGui.AbsoluteSize.X
+                    local initX = guiMain.AbsolutePosition.X
+                    local initY = guiMain.AbsolutePosition.Y
+                    local offX = input.Position.X - initX
+                    local offY = input.Position.Y - initY
+                    local alignInsertPos, alignInsertSide
+                    guiDragging = true
+                    releaseEvent = service.UserInputService.InputEnded:Connect(function(input)
+                        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                            releaseEvent:Disconnect()
+                            if mouseEvent then mouseEvent:Disconnect() end
+                            guiDragging = false
+                            alignIndicator.Parent = nil
+                            if alignInsertSide then
+                                local targetSide = (alignInsertSide == "left" and leftSide) or (alignInsertSide == "right" and rightSide)
+                                self:AlignTo(targetSide, alignInsertPos)
+                            end
+                        end
+                    end)
+                    mouseEvent = service.UserInputService.InputChanged:Connect(function(input)
+                        if (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) and self.Draggable and not self.Closed and ButtonDown then
+                            if self.Aligned then
+                                if leftSide.Resizing or rightSide.Resizing then return end
+                                local posX, posY = input.Position.X - offX, input.Position.Y - offY
+                                local delta = math.sqrt((posX - initX)^2 + (posY - initY)^2)
+                                if delta >= 5 then self:SetAligned(false) end
+                            else
+                                local inputX, inputY = input.Position.X, input.Position.Y
+                                local posX, posY = inputX - offX, inputY - offY
+                                if posY < 0 then posY = 0 end
+                                guiMain.Position = UDim2.new(0, posX, 0, posY)
+                                if self.Resizable and self.Alignable then
+                                    if inputX < 25 then
+                                        if sideHasRoom(leftSide, self.MinY or 100) then
+                                            local insertPos, range = getSideInsertPos(leftSide, inputY)
+                                            alignIndicator.Indicator.Position = UDim2.new(0, -15, 0, range[1])
+                                            alignIndicator.Indicator.Size = UDim2.new(0, 40, 0, range[2] - range[1])
+                                            Lib.ShowGui(alignIndicator)
+                                            alignInsertPos = insertPos
+                                            alignInsertSide = "left"
+                                            return
+                                        end
+                                    elseif inputX >= maxX - 25 then
+                                        if sideHasRoom(rightSide, self.MinY or 100) then
+                                            local insertPos, range = getSideInsertPos(rightSide, inputY)
+                                            alignIndicator.Indicator.Position = UDim2.new(0, maxX - 25, 0, range[1])
+                                            alignIndicator.Indicator.Size = UDim2.new(0, 40, 0, range[2] - range[1])
+                                            Lib.ShowGui(alignIndicator)
+                                            alignInsertPos = insertPos
+                                            alignInsertSide = "right"
+                                            return
+                                        end
+                                    end
+                                end
+                                alignIndicator.Parent = nil
+                                alignInsertPos = nil
+                                alignInsertSide = nil
+                            end
+                        end
+                    end)
+                end
+            end
+        end)
+        guiTopBar.Close.MouseButton1Click:Connect(function() if self.Closed then return end; self:Close() end)
+        guiTopBar.Minimize.MouseButton1Click:Connect(function()
+            if self.Closed then return end
+            if self.Aligned then self:SetAligned(false) else self:SetMinimized() end
+        end)
+        guiTopBar.Minimize.MouseButton2Click:Connect(function()
+            if self.Closed then return end
+            if not self.Aligned then self:SetMinimized(nil, 2); guiTopBar.Minimize.BackgroundTransparency = 1 end
+        end)
+        guiMain.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch and not self.Aligned and not self.Closed then moveToTop(self) end
+        end)
+        guiMain:GetPropertyChangedSignal("AbsolutePosition"):Connect(function()
+            local absPos = guiMain.AbsolutePosition
+            self.PosX = absPos.X
+            self.PosY = absPos.Y
+        end)
+        resizeHook(self, guiResizeControls.North, "N")
+        resizeHook(self, guiResizeControls.NorthEast, "NE")
+        resizeHook(self, guiResizeControls.East, "E")
+        resizeHook(self, guiResizeControls.SouthEast, "SE")
+        resizeHook(self, guiResizeControls.South, "S")
+        resizeHook(self, guiResizeControls.SouthWest, "SW")
+        resizeHook(self, guiResizeControls.West, "W")
+        resizeHook(self, guiResizeControls.NorthWest, "NW")
+        guiMain.Size = UDim2.new(0, self.SizeX, 0, self.SizeY)
+        gui.DescendantAdded:Connect(function(obj) focusInput(self, obj) end)
+        local descs = gui:GetDescendants()
+        for i = 1, #descs do focusInput(self, descs[i]) end
+        self.MinimizeAnim = Lib.ButtonAnim(guiTopBar.Minimize)
+        self.CloseAnim = Lib.ButtonAnim(guiTopBar.Close)
+        return gui
+    end
+    local function updateSideFrames(noTween)
+stopTweens()
+leftSide.Frame.Size = UDim2.new(0,leftSide.Width,1,0)
+rightSide.Frame.Size = UDim2.new(0,rightSide.Width,1,0)
+leftSide.Frame.Resizer.Position = UDim2.new(0,leftSide.Width,0,0)
+rightSide.Frame.Resizer.Position = UDim2.new(0,-5,0,0)
+--leftSide.Frame.Visible = (#leftSide.Windows > 0)
+--rightSide.Frame.Visible = (#rightSide.Windows > 0)
+--[[if #leftSide.Windows > 0 and leftSide.Frame.Position == UDim2.new(0,-leftSide.Width-5,0,0) then
+leftSide.Frame:TweenPosition(UDim2.new(0,0,0,0),Enum.EasingDirection.Out,Enum.EasingStyle.Quad,0.3,true)
+elseif #leftSide.Windows == 0 and leftSide.Frame.Position == UDim2.new(0,0,0,0) then
+leftSide.Frame:TweenPosition(UDim2.new(0,-leftSide.Width-5,0,0),Enum.EasingDirection.Out,Enum.EasingStyle.Quad,0.3,true)
+end
+local rightTweenPos = (#rightSide.Windows == 0 and UDim2.new(1,5,0,0) or UDim2.new(1,-rightSide.Width,0,0))
+rightSide.Frame:TweenPosition(rightTweenPos,Enum.EasingDirection.Out,Enum.EasingStyle.Quad,0.3,true)]]
+local leftHidden = #leftSide.Windows == 0 or leftSide.Hidden
+local rightHidden = #rightSide.Windows == 0 or rightSide.Hidden
+local leftPos = (leftHidden and UDim2.new(0,-leftSide.Width-10,0,0) or UDim2.new(0,0,0,0))
+local rightPos = (rightHidden and UDim2.new(1,10,0,0) or UDim2.new(1,-rightSide.Width,0,0))
+sidesGui.LeftToggle.Text = leftHidden and ">" or "<"
+sidesGui.RightToggle.Text = rightHidden and "<" or ">"
+if not noTween then
+local function insertTween(...)
+local tween = service.TweenService:Create(...)
+tweens[#tweens+1] = tween
+tween:Play()
+end
+insertTween(leftSide.Frame,sideTweenInfo,{Position = leftPos})
+insertTween(rightSide.Frame,sideTweenInfo,{Position = rightPos})
+insertTween(sidesGui.LeftToggle,sideTweenInfo,{Position = UDim2.new(0,#leftSide.Windows == 0 and -16 or 0,0,-36)})
+insertTween(sidesGui.RightToggle,sideTweenInfo,{Position = UDim2.new(1,#rightSide.Windows == 0 and 0 or -16,0,-36)})
+else
+leftSide.Frame.Position = leftPos
+rightSide.Frame.Position = rightPos
+sidesGui.LeftToggle.Position = UDim2.new(0,#leftSide.Windows == 0 and -16 or 0,0,-36)
+sidesGui.RightToggle.Position = UDim2.new(1,#rightSide.Windows == 0 and 0 or -16,0,-36)
+end
+end
+local function getSideFramePos(side)
+local leftHidden = #leftSide.Windows == 0 or leftSide.Hidden
+local rightHidden = #rightSide.Windows == 0 or rightSide.Hidden
+if side == leftSide then
+return (leftHidden and UDim2.new(0,-leftSide.Width-10,0,0) or UDim2.new(0,0,0,0))
+else
+return (rightHidden and UDim2.new(1,10,0,0) or UDim2.new(1,-rightSide.Width,0,0))
+end
+end
+local function sideResized(side)
+local currentPos = 0
+local sideFramePos = getSideFramePos(side)
+for i,v in pairs(side.Windows) do
+v.SizeX = side.Width
+v.GuiElems.Main.Size = UDim2.new(0,side.Width,0,v.SizeY)
+v.GuiElems.Main.Position = UDim2.new(sideFramePos.X.Scale,sideFramePos.X.Offset,0,currentPos)
+currentPos = currentPos + v.SizeY+4
+end
+end
+local function sideResizerHook(resizer,dir,side,pos)
+local pressing = false
+local mouse = Main.Mouse
+local windows = side.Windows
+resizer.MouseEnter:Connect(function() resizer.BackgroundColor3 = theme.MainColor2 end)
+resizer.MouseButton1Down:Connect(function() pressing = true resizer.BackgroundColor3 = theme.MainColor2 end)
+resizer.MouseButton1Up:Connect(function() pressing = false resizer.BackgroundColor3 = theme.Button end)
+resizer.InputBegan:Connect(function(input)
+if not side.Resizing and pressing then
+if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+resizer.BackgroundColor3 = theme.MainColor2
+end
+if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+local releaseEvent,mouseEvent
+local offX = mouse.X - resizer.AbsolutePosition.X
+local offY = mouse.Y - resizer.AbsolutePosition.Y
+side.Resizing = resizer
+resizer.BackgroundColor3 = theme.MainColor2
+releaseEvent = service.UserInputService.InputEnded:Connect(function(input)
+if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+releaseEvent:Disconnect()
+mouseEvent:Disconnect()
+side.Resizing = false
+resizer.BackgroundColor3 = theme.Button
+end
+end)
+mouseEvent = service.UserInputService.InputChanged:Connect(function(input)
+if not resizer.Parent then
+releaseEvent:Disconnect()
+mouseEvent:Disconnect()
+side.Resizing = false
+return
+end
+if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+if dir == "V" then
+local delta = input.Position.Y - resizer.AbsolutePosition.Y - offY
+if delta > 0 then
+local neededSize = delta
+for i = pos+1,#windows do
+local window = windows[i]
+local newSize = math.max(window.SizeY-neededSize,(window.MinY or 100))
+neededSize = neededSize - (window.SizeY - newSize)
+window.SizeY = newSize
+end
+windows[pos].SizeY = windows[pos].SizeY + math.max(0,delta-neededSize)
+else
+local neededSize = -delta
+for i = pos,1,-1 do
+local window = windows[i]
+local newSize = math.max(window.SizeY-neededSize,(window.MinY or 100))
+neededSize = neededSize - (window.SizeY - newSize)
+window.SizeY = newSize
+end
+windows[pos+1].SizeY = windows[pos+1].SizeY + math.max(0,-delta-neededSize)
+end
+updateSideFrames()
+sideResized(side)
+elseif dir == "H" then
+local maxWidth = math.max(300,sidesGui.AbsoluteSize.X-static.FreeWidth)
+local otherSide = (side == leftSide and rightSide or leftSide)
+local delta = input.Position.X - resizer.AbsolutePosition.X - offX
+delta = (side == leftSide and delta or -delta)
+local proposedSize = math.max(static.MinWidth,side.Width + delta)
+if proposedSize + otherSide.Width <= maxWidth then
+side.Width = proposedSize
+else
+local newOtherSize = maxWidth - proposedSize
+if newOtherSize >= static.MinWidth then
+side.Width = proposedSize; otherSide.Width = newOtherSize
+else side.Width = maxWidth - static.MinWidth; otherSide.Width = static.MinWidth end
+end
+updateSideFrames(true)
+sideResized(side)
+sideResized(otherSide)
+end
+end
+end)
+end
+end)
+resizer.InputEnded:Connect(function(input)
+if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch and side.Resizing ~= resizer then resizer.BackgroundColor3 = theme.Button end
+end)
+end
+local function renderSide(side, noTween)
+local currentPos = 0
+local sideFramePos = getSideFramePos(side)
+local template = side.WindowResizer:Clone()
+for i, v in pairs(side.ResizeCons) do v:Disconnect() end
+for i, v in pairs(side.Frame:GetChildren()) do if v.Name == "WindowResizer" then v:Destroy() end end
+side.ResizeCons = {}
+side.Resizing = nil
+for i, v in pairs(side.Windows) do
+v.SidePos = i
+local isEnd = i == #side.Windows
+local size = UDim2.new(0, side.Width, 0, v.SizeY)
+local pos = UDim2.new(sideFramePos.X.Scale, sideFramePos.X.Offset, 0, currentPos)
+Lib.ShowGui(v.Gui)
+if noTween then v.GuiElems.Main.Size = size; v.GuiElems.Main.Position = pos
+else
+local tween = service.TweenService:Create(v.GuiElems.Main, sideTweenInfo, {Size = size, Position = pos})
+tweens[#tweens+1] = tween
+tween:Play()
+end
+currentPos = currentPos + v.SizeY + 4
+if not isEnd then
+local newTemplate = template:Clone()
+newTemplate.Position = UDim2.new(1, -side.Width, 0, currentPos - 4)
+side.ResizeCons[#side.ResizeCons+1] = v.Gui.Main:GetPropertyChangedSignal("Size"):Connect(function() newTemplate.Position = UDim2.new(1, -side.Width, 0, v.GuiElems.Main.Position.Y.Offset + v.GuiElems.Main.Size.Y.Offset) end)
+side.ResizeCons[#side.ResizeCons+1] = v.Gui.Main:GetPropertyChangedSignal("Position"):Connect(function() newTemplate.Position = UDim2.new(1, -side.Width, 0, v.GuiElems.Main.Position.Y.Offset + v.GuiElems.Main.Size.Y.Offset) end)
+sideResizerHook(newTemplate, "V", side, i)
+newTemplate.Parent = side.Frame
+end
+end
+end
+local function updateSide(side, noTween)
+local oldHeight = 0
+local currentPos = 0
+local neededSize = 0
+local windows = side.Windows
+local height = sidesGui.AbsoluteSize.Y - (math.max(0, #windows - 1) * 4)
+for i, v in pairs(windows) do oldHeight = oldHeight + v.SizeY end
+for i, v in pairs(windows) do
+if i == #windows then
+v.SizeY = height - currentPos
+neededSize = math.max(0, (v.MinY or 100) - v.SizeY)
+else
+v.SizeY = math.max(math.floor(v.SizeY / oldHeight * height), v.MinY or 100)
+end
+currentPos = currentPos + v.SizeY
+end
+if neededSize > 0 then
+for i = #windows - 1, 1, -1 do
+local window = windows[i]
+local newSize = math.max(window.SizeY - neededSize, (window.MinY or 100))
+neededSize = neededSize - (window.SizeY - newSize)
+window.SizeY = newSize
+end
+local lastWindow = windows[#windows]
+lastWindow.SizeY = (lastWindow.MinY or 100) - neededSize
+end
+renderSide(side, noTween)
+end
+updateWindows = function(noTween)
+updateSideFrames(noTween)
+updateSide(leftSide, noTween)
+updateSide(rightSide, noTween)
+local count = 0
+for i = #visibleWindows, 1, -1 do
+funcs.GetSelectionText = function(self)
+        if not self:IsValidRange() then return "" end
+        local selectionRange = self.SelectionRange
+        local selX, selY = selectionRange[1][1], selectionRange[1][2]
+        local sel2X, sel2Y = selectionRange[2][1], selectionRange[2][2]
+        local deltaLines = sel2Y - selY
+        local lines = self.Lines
+        if not lines[selY + 1] or not lines[sel2Y + 1] then return "" end
+        if deltaLines == 0 then return self:ConvertText(lines[selY + 1]:sub(selX + 1, sel2X), false) end
+        local leftSub = lines[selY + 1]:sub(selX + 1)
+        local rightSub = lines[sel2Y + 1]:sub(1, sel2X)
+        local result = leftSub .. "\n"
+        for i = selY + 1, sel2Y - 1 do result = result .. lines[i + 1] .. "\n" end
+        result = result .. rightSub
+        return self:ConvertText(result, false)
+    end
+    funcs.SetCopyableSelection = function(self)
+        local text = self:GetSelectionText()
+        local editBox = self.GuiElems.EditBox
+        self.EditBoxCopying = true
+        editBox.Text = text
+        editBox.SelectionStart = 1
+        editBox.CursorPosition = #editBox.Text + 1
+        self.EditBoxCopying = false
+    end
+    funcs.ConnectEditBoxEvent = function(self)
+        if self.EditBoxEvent then self.EditBoxEvent:Disconnect() end
+        self.EditBoxEvent = service.UserInputService.InputBegan:Connect(function(input)
+            if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+            local keycodes = Enum.KeyCode
+            local keycode = input.KeyCode
+            local function setupMove(key, func)
+                local endCon, finished
+                endCon = service.UserInputService.InputEnded:Connect(function(input)
+                    if input.KeyCode ~= key then return end
+                    endCon:Disconnect(); finished = true
+                end)
+                func()
+                Lib.FastWait(0.5)
+                while not finished do func(); Lib.FastWait(0.03) end
+            end
+            if keycode == keycodes.Down then setupMove(keycodes.Down, function() self.CursorX = self.FloatCursorX; self.CursorY = self.CursorY + 1; self:UpdateCursor(); self:JumpToCursor() end)
+            elseif keycode == keycodes.Up then setupMove(keycodes.Up, function() self.CursorX = self.FloatCursorX; self.CursorY = self.CursorY - 1; self:UpdateCursor(); self:JumpToCursor() end)
+            elseif keycode == keycodes.Left then setupMove(keycodes.Left, function()
+                local line = self.Lines[self.CursorY + 1] or ""
+                self.CursorX = self.CursorX - 1 - (line:sub(self.CursorX - 3, self.CursorX) == tabReplacement and 3 or 0)
+                if self.CursorX < 0 then self.CursorY = self.CursorY - 1; local line2 = self.Lines[self.CursorY + 1] or ""; self.CursorX = #line2 end
+                self.FloatCursorX = self.CursorX; self:UpdateCursor(); self:JumpToCursor()
+            end)
+            elseif keycode == keycodes.Right then setupMove(keycodes.Right, function()
+                local line = self.Lines[self.CursorY + 1] or ""
+                self.CursorX = self.CursorX + 1 + (line:sub(self.CursorX + 1, self.CursorX + 4) == tabReplacement and 3 or 0)
+                if self.CursorX > #line then self.CursorY = self.CursorY + 1; self.CursorX = 0 end
+                self.FloatCursorX = self.CursorX; self:UpdateCursor(); self:JumpToCursor()
+            end)
+            elseif keycode == keycodes.Backspace then setupMove(keycodes.Backspace, function()
+                local startRange, endRange
+                if self:IsValidRange() then startRange = self.SelectionRange[1]; endRange = self.SelectionRange[2] else endRange = {self.CursorX, self.CursorY} end
+                if not startRange then
+                    local line = self.Lines[self.CursorY + 1] or ""
+                    self.CursorX = self.CursorX - 1 - (line:sub(self.CursorX - 3, self.CursorX) == tabReplacement and 3 or 0)
+                    if self.CursorX < 0 then self.CursorY = self.CursorY - 1; local line2 = self.Lines[self.CursorY + 1] or ""; self.CursorX = #line2 end
+                    self.FloatCursorX = self.CursorX; self:UpdateCursor(); startRange = startRange or {self.CursorX, self.CursorY}
+                end
+                self:DeleteRange({startRange, endRange}, false, true); self:ResetSelection(true); self:JumpToCursor()
+            end)
+            elseif keycode == keycodes.Delete then setupMove(keycodes.Delete, function()
+                local startRange, endRange
+                if self:IsValidRange() then startRange = self.SelectionRange[1]; endRange = self.SelectionRange[2] else startRange = {self.CursorX, self.CursorY} end
+                if not endRange then
+                    local line = self.Lines[self.CursorY + 1] or ""
+                    local endCursorX = self.CursorX + 1 + (line:sub(self.CursorX + 1, self.CursorX + 4) == tabReplacement and 3 or 0)
+                    local endCursorY = self.CursorY
+                    if endCursorX > #line then endCursorY = endCursorY + 1; endCursorX = 0 end
+                    self:UpdateCursor(); endRange = endRange or {endCursorX, endCursorY}
+                end
+                self:DeleteRange({startRange, endRange}, false, true); self:ResetSelection(true); self:JumpToCursor()
+            end)
+            elseif service.UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
+                if keycode == keycodes.A then self.SelectionRange = {{0, 0}, {#self.Lines[#self.Lines], #self.Lines - 1}}; self:SetCopyableSelection(); self:Refresh() end
+                lineTweens.Invis = tweenService:Create(cursor, TweenInfo.new(0.4, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {BackgroundTransparency = 1})
+        lineTweens.Vis = tweenService:Create(cursor, TweenInfo.new(0.2, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {BackgroundTransparency = 0})
+        elems.LinesFrame = linesFrame
+        elems.LineNumbersLabel = lineNumbersLabel
+        elems.Cursor = cursor
+        elems.EditBox = editBox
+        elems.ScrollCorner = create({{1, "Frame", {BackgroundColor3=Color3.new(0.15686275064945,0.15686275064945,0.15686275064945), Name="ScrollCorner", Position=UDim2.new(1,-16,1,-16), Size=UDim2.new(0,16,0,16), Visible=false}}})
+        elems.ScrollCorner.Parent = frame
+        linesFrame.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then obj:SetEditing(true, input) end
+        end)
+        obj.Frame = frame
+        obj.Gui = frame
+        obj.GuiElems = elems
+        setupEditBox(obj)
+        setupMouseSelection(obj)
+        return frame
+    end
+    funcs.GetSelectionText = function(self)
+        if not self:IsValidRange() then return "" end
+        local selectionRange = self.SelectionRange
+        local selX, selY = selectionRange[1][1], selectionRange[1][2]
+        local sel2X, sel2Y = selectionRange[2][1], selectionRange[2][2]
+        local deltaLines = sel2Y - selY
+        local lines = self.Lines
+        if not lines[selY + 1] or not lines[sel2Y + 1] then return "" end
+        if deltaLines == 0 then return self:ConvertText(lines[selY + 1]:sub(selX + 1, sel2X), false) end
+        local leftSub = lines[selY + 1]:sub(selX + 1)
+        local rightSub = lines[sel2Y + 1]:sub(1, sel2X)
+        local result = leftSub .. "\n"
+        for i = selY + 1, sel2Y - 1 do result = result .. lines[i + 1] .. "\n" end
+        result = result .. rightSub
+        return self:ConvertText(result, false)
+    end
+    funcs.SetCopyableSelection = function(self)
+        local text = self:GetSelectionText()
+        local editBox = self.GuiElems.EditBox
+        self.EditBoxCopying = true
+        editBox.Text = text
+        editBox.SelectionStart = 1
+        editBox.CursorPosition = #editBox.Text + 1
+        self.EditBoxCopying = false
+    end
+    funcs.ConnectEditBoxEvent = function(self)
+        if self.EditBoxEvent then self.EditBoxEvent:Disconnect() end
+        self.EditBoxEvent = service.UserInputService.InputBegan:Connect(function(input)
+            if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+            local keycodes = Enum.KeyCode
+            local keycode = input.KeyCode
+            local function setupMove(key, func)
+                local endCon, finished
+                endCon = service.UserInputService.InputEnded:Connect(function(input)
+                    if input.KeyCode ~= key then return end
+                    endCon:Disconnect(); finished = true
+                end)
+                func()
+                Lib.FastWait(0.5)
+                while not finished do func(); Lib.FastWait(0.03) end
+            end
+            if keycode == keycodes.Down then setupMove(keycodes.Down, function() self.CursorX = self.FloatCursorX; self.CursorY = self.CursorY + 1; self:UpdateCursor(); self:JumpToCursor() end)
+            elseif keycode == keycodes.Up then setupMove(keycodes.Up, function() self.CursorX = self.FloatCursorX; self.CursorY = self.CursorY - 1; self:UpdateCursor(); self:JumpToCursor() end)
+            elseif keycode == keycodes.Left then setupMove(keycodes.Left, function()
+                local line = self.Lines[self.CursorY + 1] or ""
+                self.CursorX = self.CursorX - 1 - (line:sub(self.CursorX - 3, self.CursorX) == tabReplacement and 3 or 0)
+                if self.CursorX < 0 then self.CursorY = self.CursorY - 1; local line2 = self.Lines[self.CursorY + 1] or ""; self.CursorX = #line2 end
+                self.FloatCursorX = self.CursorX; self:UpdateCursor(); self:JumpToCursor()
+            end)
+            elseif keycode == keycodes.Right then setupMove(keycodes.Right, function()
+                local line = self.Lines[self.CursorY + 1] or ""
+                self.CursorX = self.CursorX + 1 + (line:sub(self.CursorX + 1, self.CursorX + 4) == tabReplacement and 3 or 0)
+                if self.CursorX > #line then self.CursorY = self.CursorY + 1; self.CursorX = 0 end
+                self.FloatCursorX = self.CursorX; self:UpdateCursor(); self:JumpToCursor()
+            end)
+            elseif keycode == keycodes.Backspace then
+            setupMove(keycodes.Backspace, function()
+            local startRange, endRange
+            if self:IsValidRange()
+            else endRange = {self.CursorX, self.CursorY}
+            end
+            if not startRange then
+            local line = self.Lines[self.CursorY + 1] or ""
+            end
+            end
+        end)
+    end
+    funcs.DisconnectEditBoxEvent = function(self)
+        if self.EditBoxEvent then
+            self.EditBoxEvent:Disconnect()
+        end
+    end
+    funcs.ResetSelection = function(self,norefresh)
+        self.SelectionRange = {{-1,-1},{-1,-1}}
+        if not norefresh then self:Refresh() end
+    end
+    funcs.IsValidRange = function(self,range)
+        local selectionRange = range or self.SelectionRange
+        local selX,selY = selectionRange[1][1], selectionRange[1][2]
+        local sel2X,sel2Y = selectionRange[2][1], selectionRange[2][2]
+        if selX == -1 or (selX == sel2X and selY == sel2Y) then return false end
+        return true
+    end
+    funcs.DeleteRange = function(self,range,noprocess,updatemouse)
+        range = range or self.SelectionRange
+        if not self:IsValidRange(range) then return end
+        local lines = self.Lines
+        local selX,selY = range[1][1], range[1][2]
+        local sel2X,sel2Y = range[2][1], range[2][2]
+        local deltaLines = sel2Y-selY
+        if not lines[selY+1] or not lines[sel2Y+1] then return end
+        local leftSub = lines[selY+1]:sub(1,selX)
+        local rightSub = lines[sel2Y+1]:sub(sel2X+1)
+        lines[selY+1] = leftSub..rightSub
+        local remove = table.remove
+        for i = 1,deltaLines do
+            remove(lines,selY+2)
+        end
+        if range == self.SelectionRange then self.SelectionRange = {{-1,-1},{-1,-1}} end
+        if updatemouse then
+            self.CursorX = selX
+            self.CursorY = selY
+            self:UpdateCursor()
+        end
+        if not noprocess then
+            self:ProcessTextChange()
+        end
+    end
+    funcs.AppendText = function(self,text)
+        self:DeleteRange(nil,true,true)
+        local lines,cursorX,cursorY = self.Lines,self.CursorX,self.CursorY
+        local line = lines[cursorY+1]
+        local before = line:sub(1,cursorX)
+        local after = line:sub(cursorX+1)
+        text = text:gsub("\r\n","\n")
+        text = self:ConvertText(text,true) -- Tab Convert
+        local textLines = text:split("\n")
+        local insert = table.insert
+        for i = 1,#textLines do
+            local linePos = cursorY+i
+            if i > 1 then insert(lines,linePos,"") end
+            local textLine = textLines[i]
+            local newBefore = (i == 1 and before or "")
+            local newAfter = (i == #textLines and after or "")
+            lines[linePos] = newBefore..textLine..newAfter
+        end
+        if #textLines > 1 then cursorX = 0 end
+        self:ProcessTextChange()
+        self.CursorX = cursorX + #textLines[#textLines]
+        self.CursorY = cursorY + #textLines-1
+        self:UpdateCursor()
+    end
+    funcs.ScrollDelta = function(self,x,y)
+        self.ScrollV:ScrollTo(self.ScrollV.Index + y)
+        self.ScrollH:ScrollTo(self.ScrollH.Index + x)
+    end
+    -- x and y starts at 0
+    funcs.TabAdjust = function(self,x,y)
+        local lines = self.Lines
+        local line = lines[y+1]
+        x=x+1
+        if line then
+            local left = line:sub(x-1,x-1)
+          local middle = line:sub(x,x)
+local right = line:sub(x+1,x+1)
+local selRange = (#left > 0 and left or " ") .. (#middle > 0 and middle or " ") .. (#right > 0 and right or " ")
+for i,v in pairs(tabJumps) do
+if selRange:find(i) then
+return v
+end
+end
+end
+return 0
+end
+funcs.SetEditing = function(self,on,input)
+self:UpdateCursor(input)
+if on then
+if self.Editable then
+self.GuiElems.EditBox.Text = ""
+self.GuiElems.EditBox:CaptureFocus()
+end
+else
+self.GuiElems.EditBox:ReleaseFocus()
+end
+end
+funcs.CursorAnim = function(self,on)
+local cursor = self.GuiElems.Cursor
+local animTime = tick()
+self.LastAnimTime = animTime
+if not on then return end
+lineTweens.Invis:Cancel()
+lineTweens.Vis:Cancel()
+cursor.BackgroundTransparency = 0
+coroutine.wrap(function()
+while self.Editable do
+Lib.FastWait(0.5)
+if self.LastAnimTime ~= animTime then return end
+lineTweens.Invis:Play()
+Lib.FastWait(0.4)
+if self.LastAnimTime ~= animTime then return end
+lineTweens.Vis:Play()
+Lib.FastWait(0.2)
+end
+end)()
+end
+funcs.MoveCursor = function(self,x,y)
+self.CursorX = x
+self.CursorY = y
+self:UpdateCursor()
+self:JumpToCursor()
+end
+funcs.JumpToCursor = function(self)
+self:Refresh()
+end
+funcs.UpdateCursor = function(self,input)
+local linesFrame = self.GuiElems.LinesFrame
+local cursor = self.GuiElems.Cursor
+local hSize = math.max(0,linesFrame.AbsoluteSize.X)
+local vSize = math.max(0,linesFrame.AbsoluteSize.Y)
+local maxLines = math.ceil(vSize / self.FontSize)
+local maxCols = math.ceil(hSize / math.ceil(self.FontSize/2))
+local viewX,viewY = self.ViewX,self.ViewY
+local totalLinesStr = tostring(#self.Lines)
+local fontWidth = math.ceil(self.FontSize / 2)
+local linesOffset = #totalLinesStr*fontWidth + 4*fontWidth
+if input then
+local linesFrame = self.GuiElems.LinesFrame
+local frameX,frameY = linesFrame.AbsolutePosition.X,linesFrame.AbsolutePosition.Y
+local mouseX,mouseY = input.Position.X,input.Position.Y
+local fontSizeX,fontSizeY = math.ceil(self.FontSize/2),self.FontSize
+self.CursorX = self.ViewX + math.round((mouseX - frameX) / fontSizeX)
+self.CursorY = self.ViewY + math.floor((mouseY - frameY) / fontSizeY)
+end
+local cursorX,cursorY = self.CursorX,self.CursorY
+local line = self.Lines[cursorY+1] or ""
+if cursorX > #line then cursorX = #line
+elseif cursorX < 0 then cursorX = 0 end
+if cursorY >= #self.Lines then
+cursorY = math.max(0,#self.Lines-1)
+elseif cursorY < 0 then
+cursorY = 0
+end
+cursorX = cursorX + self:TabAdjust(cursorX,cursorY)
+["ModelViewer"] = function()
+--[[
+Model Viewer App Module
+A model viewer :3
+]]
+-- Common Locals
+local Main,Lib,Apps,Settings -- Main Containers
+local Explorer, Properties, ScriptViewer, ModelViewer, Notebook -- Major Apps
+local API,RMD,env,service,plr,create,createSimple -- Main Locals
+local function initDeps(data)
+Main = data.Main
+Lib = data.Lib
+Apps = data.Apps
+Settings = data.Settings
+API = data.API
+RMD = data.RMD
+env = data.env
+service = data.service
+plr = data.plr
+create = data.create
+createSimple = data.createSimple
+end
+local function initAfterMain()
+Explorer = Apps.Explorer
+Properties = Apps.Properties
+ScriptViewer = Apps.ScriptViewer
+Notebook = Apps.Notebook
+end
+local function getPath(obj)
+if obj.Parent == nil then
+return "Nil parented"
+else
+return Explorer.GetInstancePath(obj)
+end
+end
+local function main()
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local ModelViewer = {
+EnableInputCamera = true,
+IsViewing = false,
+AutoRefresh = false,
+ZoomMultiplier = 2,
+AutoRotate = true,
+RotationSpeed = 0.01,
+RefreshRate = 30 -- hertz
+}
+local window, viewportFrame, pathLabel, settingsButton
+local model, camera, originalModel
+ModelViewer.StopViewModel = function(updating)
+if updating then
+viewportFrame:FindFirstChildOfClass("Model"):Destroy()
+else
+if camera then camera = nil end
+if model then model = nil end
+viewportFrame:ClearAllChildren()
+ModelViewer.IsViewing = false
+window:SetTitle("Model Viewer")
+pathLabel.Gui.Text = ""
+end
+end
+ModelViewer.ViewModel = function(item, updating)
+if not item then return end
+ModelViewer.StopViewModel(updating)
+if item ~= workspace and not item:IsA("Terrain") then
+-- why Model == workspace
+-- wtf?
+if item:IsA("BasePart") and not item:IsA("Model") then
+model = Instance.new("Model")
+model.Parent = viewportFrame
+local clone = item:Clone()
+clone.Parent = model
+model.PrimaryPart = clone
+model:SetPrimaryPartCFrame(CFrame.new(0, 0, 0))
+elseif item:IsA("Model") then
+item.Archivable = true
+--[[if not item.PrimaryPart then
+pathLabel.Gui.Text = "Failed to view model: No PrimaryPart is found."
+return
+end]]
+if #item:GetChildren() == 0 then return end
+model = item:Clone()
+model.Parent = viewportFrame
+-- fallback
+if not model.PrimaryPart then
+local found = false
+for _, child in model:GetDescendants() do
+if child:IsA("BasePart") then
+model.PrimaryPart = child
+model:SetPrimaryPartCFrame(CFrame.new(0, 0, 0))
+found = true
+break
+end
+end
+if not found then
+model:Destroy()
+model = nil
+return
+end
+end
+else
+return
+end
+end
+originalModel = item
+if ModelViewer.AutoRefresh and not updating then
+task.spawn(function()
+while model and ModelViewer.AutoRefresh do
+ModelViewer.ViewModel(originalModel, true)
+task.wait(1 / ModelViewer.RefreshRate)
+end
+end)
+end
+if not updating then
+camera = Instance.new("Camera")
+viewportFrame.CurrentCamera = camera
+camera.Parent = viewportFrame
+camera.FieldOfView = 60
+window:SetTitle(item.Name.." - Model Viewer")
+pathLabel.Gui.Text = "path: " .. getPath(originalModel)
+window:Show()
+ModelViewer.IsViewing = true
+end
+end
+ModelViewer.Init = function()
+window = Lib.Window.new()
+window:SetTitle("Model Viewer")
+window:Resize(350,200)
+ModelViewer.Window =  window
+viewportFrame = Instance.new("ViewportFrame")
+viewportFrame.Parent = window.GuiElems.Content
+viewportFrame.BackgroundTransparency = 1
+viewportFrame.Size = UDim2.new(1,0,1,0)
+pathLabel = Lib.Label.new()
+pathLabel.Gui.Parent = window.GuiElems.Content
+pathLabel.Gui.AnchorPoint = Vector2.new(0,1)
+pathLabel.Gui.Text = ""
+pathLabel.Gui.TextSize = 12
+pathLabel.Gui.TextTransparency = 0.8
+pathLabel.Gui.Position = UDim2.new(0,1,1,0)
+pathLabel.Gui.Size = UDim2.new(1,-1,0,15)
+pathLabel.Gui.BackgroundTransparency = 1
+settingsButton = Instance.new("ImageButton",window.GuiElems.Content)
+settingsButton.AnchorPoint = Vector2.new(1,0)
+settingsButton.BackgroundTransparency = 1
+settingsButton.Size = UDim2.new(0,15,0,15)
+settingsButton.Position = UDim2.new(1,-3,0,3)
+settingsButton.Image = "rbxassetid://6578871732"
+settingsButton.ImageTransparency = 0.5
+-- mobile input check
+if UserInputService:GetLastInputType() == Enum.UserInputType.Touch then
+settingsButton.Visible = true
+else
+settingsButton.Visible = false
+end
+ self.CursorX = cursorX
+        self.CursorY = cursorY
+        local cursorVisible = (cursorX >= viewX) and (cursorY >= viewY) and (cursorX <= viewX + maxCols) and (cursorY <= viewY + maxLines)
+        if cursorVisible then
+            local offX = (cursorX - viewX)
+            local offY = (cursorY - viewY)
+            cursor.Position = UDim2.new(0,linesOffset + offX*math.ceil(self.FontSize/2) - 1,0,offY*self.FontSize)
+            cursor.Size = UDim2.new(0,1,0,self.FontSize+2)
+            cursor.Visible = true
+            self:CursorAnim(true)
+        else
+            cursor.Visible = false
+        end
+    end
+    funcs.MapNewLines = function(self)
+        local newLines = {}
+        local count = 1
+        local text = self.Text
+        local find = string.find
+        local init = 1
+        local pos = find(text,"\n",init,true)
+        while pos do
+            newLines[count] = pos
+            count = count + 1
+            init = pos + 1
+            pos = find(text,"\n",init,true)
+        end
+        self.NewLines = newLines
+    end
+    funcs.PreHighlight = function(self)
+        local text = self.Text:gsub("\\\\","  ")
+        local textLen = #text
+        local found = {}
+        local foundMap = {}
+        local extras = {}
+        local find = string.find
+        local sub = string.sub
+        self.ColoredLines = {}
+        local function findAll(str,pattern,typ,raw)
+            local count = #found+1
+            local init = 1
+            local x,y,extra = find(str,pattern,init,raw)
+            while x do
+                found[count] = x
+                foundMap[x] = typ
+                if extra then extras[x] = extra end
+                count = count+1
+                init = y+1
+                x,y,extra = find(str,pattern,init,raw)
+            end
+        end
+        findAll(text,'"',1,true)
+        findAll(text,"'",2,true)
+        findAll(text,"%[(=*)%[",3)
+        findAll(text,"--",4,true)
+        table.sort(found)
+        local newLines = self.NewLines
+        local curLine = 0
+        local lineStart = 0
+        local lineEnd = 0
+        local lastEnding = 0
+        local foundHighlights = {}
+        for i = 1,#found do
+            local pos = found[i]
+            if pos <= lastEnding then continue end
+            local ending = pos
+            local typ = foundMap[pos]
+            if typ == 1 then
+                ending = find(text,'"',pos+1,true)
+                while ending and sub(text,ending-1,ending-1) == "\\" do ending = find(text,'"',ending+1,true) end
+                if not ending then ending = textLen end
+            elseif typ == 2 then
+                ending = find(text,"'",pos+1,true)
+                while ending and sub(text,ending-1,ending-1) == "\\" do ending = find(text,"'",ending+1,true) end
+                if not ending then ending = textLen end
+            elseif typ == 3 then
+                _,ending = find(text,"]"..extras[pos].."]",pos+1,true)
+                if not ending then ending = textLen end
+            elseif typ == 4 then
+                local ahead = foundMap[pos+2]
+                if ahead == 3 then _,ending = find(text,"]"..extras[pos+2].."]",pos+1,true)
+                else ending = find(text,"\n",pos+1,true) or textLen end
+                if not ending then ending = textLen end
+            end
+            while pos > lineEnd do curLine = curLine + 1; lineEnd = newLines[curLine] or textLen+1 end
+            while true do
+                local lineTable = foundHighlights[curLine]
+                if not lineTable then lineTable = {}; foundHighlights[curLine] = lineTable end
+                lineTable[pos] = {typ,ending}
+                if ending > lineEnd then curLine = curLine + 1; lineEnd = newLines[curLine] or textLen+1 else break end
+            end
+            lastEnding = ending
+        end
+        self.PreHighlights = foundHighlights
+    end
+    local middle = line:sub(x,x)
+            local right = line:sub(x+1,x+1)
+            local selRange = (#left > 0 and left or " ") .. (#middle > 0 and middle or " ") .. (#right > 0 and right or " ")
+            for i,v in pairs(tabJumps) do
+                if selRange:find(i) then
+                    return v
+                end
+            end
+        end
+        return 0
+    end
+    funcs.SetEditing = function(self,on,input)
+        self:UpdateCursor(input)
+        if on then
+            if self.Editable then
+                self.GuiElems.EditBox.Text = ""
+                self.GuiElems.EditBox:CaptureFocus()
+            end
+        else
+            self.GuiElems.EditBox:ReleaseFocus()
+        end
+    end
+    funcs.CursorAnim = function(self,on)
+        local cursor = self.GuiElems.Cursor
+        local animTime = tick()
+        self.LastAnimTime = animTime
+        if not on then return end
+        lineTweens.Invis:Cancel()
+        lineTweens.Vis:Cancel()
+        cursor.BackgroundTransparency = 0
+        coroutine.wrap(function()
+            while self.Editable do
+                Lib.FastWait(0.5)
+                if self.LastAnimTime ~= animTime then return end
+                lineTweens.Invis:Play()
+                Lib.FastWait(0.4)
+                if self.LastAnimTime ~= animTime then return end
+                lineTweens.Vis:Play()
+                Lib.FastWait(0.2)
+            end
+        end)()
+    end
+    funcs.MoveCursor = function(self,x,y)
+        self.CursorX = x
+        self.CursorY = y
+        self:UpdateCursor()
+        self:JumpToCursor()
+    end
+    funcs.JumpToCursor = function(self)
+        self:Refresh()
+    end
+    funcs.UpdateCursor = function(self,input)
+        local linesFrame = self.GuiElems.LinesFrame
+        local cursor = self.GuiElems.Cursor
+        local hSize = math.max(0,linesFrame.AbsoluteSize.X)
+        local vSize = math.max(0,linesFrame.AbsoluteSize.Y)
+        local maxLines = math.ceil(vSize / self.FontSize)
+        local maxCols = math.ceil(hSize / math.ceil(self.FontSize/2))
+        local viewX,viewY = self.ViewX,self.ViewY
+        local totalLinesStr = tostring(#self.Lines)
+        local fontWidth = math.ceil(self.FontSize / 2)
+        local linesOffset = #totalLinesStr*fontWidth + 4*fontWidth
+        if input then
+            local linesFrame = self.GuiElems.LinesFrame
+            local frameX,frameY = linesFrame.AbsolutePosition.X,linesFrame.AbsolutePosition.Y
+            local mouseX,mouseY = input.Position.X,input.Position.Y
+            local fontSizeX,fontSizeY = math.ceil(self.FontSize/2),self.FontSize
+            self.CursorX = self.ViewX + math.round((mouseX - frameX) / fontSizeX)
+            self.CursorY = self.ViewY + math.floor((mouseY - frameY) / fontSizeY)
+        end
+        local cursorX,cursorY = self.CursorX,self.CursorY
+        local line = self.Lines[cursorY+1] or ""
+        if cursorX > #line then cursorX = #line
+        elseif cursorX < 0 then cursorX = 0 end
+        if cursorY >= #self.Lines then
+            cursorY = math.max(0,#self.Lines-1)
+        elseif cursorY < 0 then
+            cursorY = 0
+        end
+        cursorX = cursorX + self:TabAdjust(cursorX,cursorY)
+        -- Update modified
+self.CursorX = cursorX
+self.CursorY = cursorY
+local cursorVisible = (cursorX >= viewX) and (cursorY >= viewY) and (cursorX <= viewX + maxCols) and (cursorY <= viewY + maxLines)
+if cursorVisible then
+local offX = (cursorX - viewX)
+local offY = (cursorY - viewY)
+cursor.Position = UDim2.new(0,linesOffset + offX*math.ceil(self.FontSize/2) - 1,0,offY*self.FontSize)
+cursor.Size = UDim2.new(0,1,0,self.FontSize+2)
+cursor.Visible = true
+self:CursorAnim(true)
+else
+cursor.Visible = false
+end
+end
+funcs.MapNewLines = function(self)
+local newLines = {}
+local count = 1
+local text = self.Text
+local find = string.find
+local init = 1
+local pos = find(text,"
+",init,true)
+while pos do
+newLines[count] = pos
+count = count + 1
+init = pos + 1
+pos = find(text,"
+",init,true)
+end
+self.NewLines = newLines
+end
+funcs.PreHighlight = function(self)
+local start = tick()
+local text = self.Text:gsub("\\\\","  ")
+--print("BACKSLASH SUB",tick()-start)
+local textLen = #text
+local found = {}
+local foundMap = {}
+local extras = {}
+local find = string.find
+local sub = string.sub
+self.ColoredLines = {}
+local function findAll(str,pattern,typ,raw)
+local count = #found+1
+local init = 1
+local x,y,extra = find(str,pattern,init,raw)
+while x do
+found[count] = x
+foundMap[x] = typ
+if extra then
+extras[x] = extra
+end
+count = count+1
+init = y+1
+x,y,extra = find(str,pattern,init,raw)
+end
+end
+local start = tick()
+findAll(text,'"',1,true)
+findAll(text,"'",2,true)
+findAll(text,"%[(=*)%[",3)
+findAll(text,"--",4,true)
+table.sort(found)
+local newLines = self.NewLines
+local curLine = 0
+local lineTableCount = 1
+local lineStart = 0
+local lineEnd = 0
+local lastEnding = 0
+local foundHighlights = {}
+for i = 1,#found do
+local pos = found[i]
+if pos <= lastEnding then continue end
+local ending = pos
+local typ = foundMap[pos]
+if typ == 1 then
+ending = find(text,'"',pos+1,true)
+while ending and sub(text,ending-1,ending-1) == "\\" do
+ending = find(text,'"',ending+1,true)
+funcs.HighlightLine = function(self,line)
+        local cached = self.ColoredLines[line]
+        if cached then return cached end
+        local sub = string.sub
+        local find = string.find
+        local match = string.match
+        local highlights = {}
+        local preHighlights = self.PreHighlights[line] or {}
+        local lineText = self.Lines[line] or ""
+        local lineLen = #lineText
+        local lastEnding = 0
+        local currentType = 0
+        local lastWord = nil
+        local wordBeginsDotted = false
+        local funcStatus = 0
+        local lineStart = self.NewLines[line-1] or 0
+        local preHighlightMap = {}
+        for pos,data in next,preHighlights do
+            local relativePos = pos-lineStart
+            if relativePos < 1 then
+                currentType = data[1]
+                lastEnding = data[2] - lineStart
+            else
+                preHighlightMap[relativePos] = {data[1],data[2]-lineStart}
+            end
+        end
+        for col = 1,#lineText do
+            if col <= lastEnding then highlights[col] = currentType continue end
+            local pre = preHighlightMap[col]
+            if pre then
+                currentType = pre[1]
+                lastEnding = pre[2]
+                highlights[col] = currentType
+                wordBeginsDotted = false
+                lastWord = nil
+                funcStatus = 0
+            else
+                local char = sub(lineText,col,col)
+                if find(char,"[%a_]") then
+                    local word = match(lineText,"[%a%d_]+",col)
+                    local wordType = (keywords[word] and 7) or (builtIns[word] and 8)
+                    lastEnding = col+#word-1
+                    if wordType ~= 7 then
+                        if wordBeginsDotted then
+                            local prevBuiltIn = lastWord and builtIns[lastWord]
+                            wordType = (prevBuiltIn and type(prevBuiltIn) == "table" and prevBuiltIn[word] and 8) or 10
+                        end
+                        if wordType ~= 8 then
+                            local x,y,br = find(lineText,"^%s*([%({\"'])",lastEnding+1)
+                            if x then
+                                wordType = (funcStatus > 0 and br == "(" and 16) or 9
+                                funcStatus = 0
+                            end
+                        end
+                    else
+                        wordType = specialKeywordsTypes[word] or wordType
+                        funcStatus = (word == "function" and 1 or 0)
+                    end
+                    lastWord = word
+                    wordBeginsDotted = false
+                    if funcStatus > 0 then funcStatus = 1 end
+                    if wordType then
+                        currentType = wordType
+                        highlights[col] = currentType
+                    else
+                        currentType = nil
+                    end
+                elseif find(char,"%p") then
+                    local isDot = (char == ".")
+                    local isNum = isDot and find(sub(lineText,col+1,col+1),"%d")
+                    highlights[col] = (isNum and 6 or 5)
+                    if not isNum then
+                        local dotStr = isDot and match(lineText,"%.%.?%.?",col)
+                        if dotStr and #dotStr > 1 then
+                            currentType = 5
+                            lastEnding = col+#dotStr-1
+                            wordBeginsDotted = false
+                            lastWord = nil
+                            funcStatus = 0
+                        else
+               local SecretServicePanel = {}
+local window, codeFrame
+local output = {}
+local outputMax = 1000
+local outputOn = true
+
+SecretServicePanel.Init = function()
+    local colorOutput = {
+        [0] = Color3.new(1, 1, 1),
+        [1] = Color3.new(0.4, 0.5, 1),
+        [2] = Color3.new(1, 0.6, 0.4),
+        [3] = Color3.new(1, 0, 0)
+    }
+    window = Lib.Window.new()
+    window:SetTitle("Secret Service Panel")
+    window:Resize(500, 350)
+    SecretServicePanel.Window = window
+    local exeFrame = Instance.new("Frame")
+    exeFrame.BackgroundTransparency = 1
+    exeFrame.Position = UDim2.new(0, 0, 0, 20)
+    exeFrame.Size = UDim2.new(1, 0, 1, -20)
+    exeFrame.Parent = window.GuiElems.Content
+    local consoleFrame = Instance.new("Frame")
+    consoleFrame.BackgroundTransparency = 1
+    consoleFrame.Position = UDim2.new(0, 0, 0, 20)
+    consoleFrame.Size = UDim2.new(1, 0, 1, -20)
+    consoleFrame.Visible = false
+    consoleFrame.Parent = window.GuiElems.Content
+    local console
+    codeFrame = Lib.CodeFrame.new()
+    codeFrame.Frame.Position = UDim2.new(0, 0, 0, 0)
+    codeFrame.Frame.Size = UDim2.new(1, 0, 1, -25)
+    codeFrame.Frame.Parent = exeFrame
+    local copy = Instance.new("TextButton", window.GuiElems.Content)
+    copy.BackgroundTransparency = 1
+    copy.Size = UDim2.new(0.446, 0, 0, 20)
+    copy.Text = "Executor"
+    copy.TextColor3 = Color3.new(1, 1, 1)
+    copy.MouseButton1Click:Connect(function()
+        exeFrame.Visible = true
+        consoleFrame.Visible = false
+    end)
+    local save = Instance.new("TextButton", window.GuiElems.Content)
+    save.BackgroundTransparency = 1
+    save.Position = UDim2.new(0.354, 0, 0, 0)
+    save.Size = UDim2.new(0.866, 0, 0, 20)
+    save.Text = "Console"
+    save.TextColor3 = Color3.new(1, 1, 1)
+    save.MouseButton1Click:Connect(function()
+        exeFrame.Visible = false
+        consoleFrame.Visible = true
+    end)
+    local exe = Instance.new("TextButton", exeFrame)
+    exe.BackgroundTransparency = 1
+    exe.Position = UDim2.new(0, 0, 1, -25)
+    exe.Size = UDim2.new(1/3, 0, 0, 25)
+    exe.Text = "Execute"
+    exe.TextColor3 = Color3.new(1, 1, 1)
+    exe.MouseButton1Click:Connect(function()
+        local source = codeFrame:GetText()
+        loadstring(source)()
+        exe.BackgroundColor3 = Color3.new(50, 49, 50)
+    end)
+    local exeC = Instance.new("TextButton", exeFrame)
+    exeC.BackgroundTransparency = 1
+    exeC.Position = UDim2.new(1/3, 0, 1, -25)
+    exeC.Size = UDim2.new(1/3, 0, 0, 25)
+    exeC.Text = "Execute & Console"
+    exeC.TextColor3 = Color3.new(1, 1, 1)
+    exeC.MouseButton1Click:Connect(function()
+        local source = codeFrame:GetText()
+        loadstring(source)()
+        exeFrame.Visible = false
+        consoleFrame.Visible = true
+        exe.BackgroundColor3 = Color3.new(50, 49, 50)
+    end)
+    local clear = Instance.new("TextButton", exeFrame)
+    clear.BackgroundTransparency = 1
+    clear.Position = UDim2.new(2/3, 0, 1, -25)
+    clear.Size = UDim2.new(1/3, 0, 0, 25)
+    clear.Text = "Clear"
+    clear.TextColor3 = Color3.new(1, 1, 1)
+    clear.MouseButton1Click:Connect(function() codeFrame:SetText("") end)
+    console = Instance.new("Frame")
+    console.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+    console.Size = UDim2.new(1, -16, 1, -25 - 16)
+    console.ClipsDescendants = true
+    console.Parent = consoleFrame
+    local Cleare = Instance.new("TextButton")
+    Cleare.BackgroundTransparency = 1
+    Cleare.Size = UDim2.new(0.5, 0, 0.008, 20)
+    Cleare.Position = UDim2.new(0.5, 37, 0.93, 0)
+    Cleare.Text = "Clear"
+    Cleare.TextColor3 = Color3.new(1, 1, 1)
+    Cleare.Name = "Clear"
+    Cleare.Parent = consoleFrame
+    local toggle = Instance.new("TextButton", consoleFrame)
+    toggle.BackgroundTransparency = 1
+    toggle.Position = UDim2.new(0.0, 0, 0.93, 0)
+    toggle.Size = UDim2.new(0.4, -32, 0.008, 20)
+    toggle.Text = "Toggle"
+    toggle.TextColor3 = Color3.new(1, 1, 1)
+    local update = Instance.new("TextButton", consoleFrame)
+    update.BackgroundTransparency = 1
+    update.Position = UDim2.new(0.29, 0, 0.93, 0)
+    update.Size = UDim2.new(0.4, 0, 0.008, 20)
+    update.Text = "Update"
+    update.TextColor3 = Color3.new(1, 1, 1)
+    local scrollV = Lib.ScrollBar.new()
+    scrollV.Gui.Parent = consoleFrame
+    scrollV.Gui.Size = UDim2.new(0, 16, 1, -25 - 16)
+    scrollV:Update()
+    local scrollH = Lib.ScrollBar.new(true)
+    scrollH.Gui.Parent = consoleFrame
+    scrollH.Gui.Position = UDim2.new(0, 0, 1, -25 - 16)
+    scrollH.Gui.Size = UDim2.new(1, -16, 0, 16)
+    scrollH:Update()
+    local labels = {}
+    local function refreshConsole()
+        local ySize = console.AbsoluteSize.Y
+        local xSize = console.AbsoluteSize.X
+        local rows = math.ceil(ySize / 18)
+        local maxCols = 0
+        for i = 1, #output do
+            local len = #output[i].Text
+            if len > maxCols then maxCols = len end
+        end
+        local atBottom = scrollV.Index + scrollV.VisibleSpace >= scrollV.TotalSpace
+        scrollH.VisibleSpace = xSize
+        scrollH.TotalSpace = maxCols * 8
+        scrollV.VisibleSpace = math.ceil(ySize / 18)
+        scrollV.TotalSpace = #output + 1
+        if atBottom then scrollV.Index = scrollV.TotalSpace - scrollV.VisibleSpace end
+        scrollH:Update()
+        scrollV:Update()
+        for i = 1, rows do
+            local label = labels[i]
+            if not label then
+                label = Instance.new("TextLabel")
+                label.BackgroundTransparency = 1
+                label.Font = Enum.Font.SourceSans
+                label.TextXAlignment = Enum.TextXAlignment.Left
+                label.TextColor3 = Color3.new(1, 1, 1)
+                label.TextSize = 14
+                label.Parent = console
+                labels[i] = label
+            end
+            label.Position = UDim2.new(0, -scrollH.Index, 0, (i - 1) * 18)
+            label.Size = UDim2.new(1, scrollH.Index, 0, 18)
+            local msgData = output[i + scrollV.Index]
+            if not msgData then label.Visible = false
+            else
+                label.Text = msgData.Time .. " -- " .. msgData.Text
+                label.TextColor3 = msgData.Color
+                label.Visible = true
+            end
+        end
+        if rows >= 0 then for i = rows + 1, #labels do labels[i]:Destroy(); labels[i] = nil end end
+    end
+    console:GetPropertyChangedSignal("AbsoluteSize"):Connect(refreshConsole)
+    scrollH.Increment = 8; scrollH.WheelIncrement = 8; scrollV.WheelIncrement = 3
+    scrollV:SetScrollFrame(console)
+    scrollV.Scrolled:Connect(refreshConsole)
+    scrollH.Scrolled:Connect(refreshConsole)
+    local function numberWithZero(num) return (num < 10 and "0" or "") .. num end
+    local function ConvertTimeStamp(timeStamp)
+        local localTime = timeStamp - os.time() + math.floor(tick())
+        local dayTime = localTime % 86400
+        local hour = math.floor(dayTime / 3600)
+        dayTime = dayTime - (hour * 3600)
+        local minute = math.floor(dayTime / 60)
+        dayTime = dayTime - (minute * 60)
+        local second = dayTime
+        local h = numberWithZero(hour)
+        local m = numberWithZero(minute)
+        local s = numberWithZero(dayTime)
+        s = string.format("%.2f", s)
+        return string.format("%s:%s:%s", h, m, s)
+    end
+    local function addOutput(data, norefresh)
+        data.Time = ConvertTimeStamp(data.Time)
+        local lines = string.split(data.Text, "\n")
+        for i = 1, #lines do
+            output[#output + 1] = { Text = lines[i], Color = data.Color, Time = data.Time }
+            if #output > outputMax then table.remove(output, 1) end
+        end
+        if not norefresh then refreshConsole() end
+    end
+    toggle.MouseButton1Click:Connect(function()
+        outputOn = not outputOn
+        addOutput({ Text = "Console is " .. (outputOn and "Enabled" or "Disabled"), Color = Color3.new(1, 1, 1), Time = tick() }, true)
+        refreshConsole()
+    end)
+    game:GetService("LogService").MessageOut:Connect(function(msg, msgtype)
+        if not outputOn then return end
+        local data = { Text = msg, Time = tick(), Color = colorOutput[msgtype.Value] }
+        addOutput(data, true)
+        refreshConsole()
+    end)
+    local function getOutput()
+        table.clear(output)
+        local success, allOutput = pcall(function() return game:GetService("LogService"):GetLogHistory() end)
+        if not success or not allOutput then return end
+        local maxMessages = math.min(outputMax, #allOutput)
+        for i = 1, maxMessages do
+            local data = allOutput[i]
+            if not data then break end
+            local parsedData = { Text = data.message, Time = data.timestamp, Color = colorOutput[data.messageType.Value] }
+            addOutput(parsedData, true)
+        end
+        refreshConsole()
+    end
+    coroutine.wrap(function() task.wait(0.5); getOutput() end)()
+    update.MouseButton1Click:Connect(function() getOutput() end)
+end
+
+Main.Init = function()
+    Lib.Window.Init()
+    SecretServicePanel.Init()
+    SecretServicePanel.Window:Show()
+end
+
+Main.Init()         
